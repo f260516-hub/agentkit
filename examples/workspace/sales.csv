@@ -1,0 +1,13 @@
+date,region,product,units,unit_price
+2026-11-02,North,Kettle,12,24.50
+2026-11-02,South,Toaster,7,39.00
+2026-11-05,East,Kettle,9,24.50
+2026-11-08,North,Blender,4,89.99
+2026-11-11,West,Toaster,15,39.00
+2026-11-14,South,Kettle,20,24.50
+2026-11-17,East,Blender,6,89.99
+2026-11-20,West,Kettle,3,24.50
+2026-11-23,North,Toaster,8,39.00
+2026-11-26,South,Blender,2,89.99
+2026-11-29,East,Toaster,11,39.00
+2026-11-30,West,Blender,5,89.99
