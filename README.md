@@ -1,71 +1,75 @@
 # agentkit
 
-A small, readable framework for tool-using AI agents, built directly on the Claude Messages API. It is the part most agent libraries hide: the loop that asks the model what to do, runs the tools it picks, and feeds the results back until the job is done. About 800 lines, no framework magic, and every behaviour is covered by a test.
+A readable, fully tested framework for tool-using AI agents, built directly on the Claude Messages API. It covers what production agent systems need, in about 2,000 lines of plain Python you can read in an afternoon:
+
+- **An exact agent loop**: parallel tool calls, approval gates, error recovery, budgets, loop detection.
+- **Plan, execute, reflect**: a planner, step-by-step execution and an independent critic that sends failed answers back for another round.
+- **Teams of agents**: a lead delegates to specialists that have their own tools, budgets and clean context.
+- **Long-term memory**: SQLite with hybrid BM25, character-trigram and recency ranking.
+- **A Python sandbox**: a separate process with resource limits, a timeout and an audit hook that blocks the network, subprocesses and outside files.
+- **Permission policies**: allow, ask or deny rules on tool names and arguments, with call caps and an audit log.
+- **Structured tracing** and a **trace viewer** you can open in any browser.
+- **agentkit-bench**: 16 tasks in 7 categories with outcome-based checks, Wilson intervals and pass@k.
+
+**Live page with a real trace:** https://f260516-hub.github.io/agentkit/
+**How it works:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+
+## Quick start
 
 ```
-python -m agentkit --demo                                   # offline, no API key
+python -m agentkit --demo team                 # offline, no API key: lead + analyst + writer + memory
+python -m agentkit --demo team --trace t.json  # then open viewer.html?trace=t.json
+python -m agentkit.bench --reference           # checks every benchmark checker
+python -m unittest discover -s tests -v        # 34 tests
+```
+
+With Claude (`pip install anthropic`, then `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`):
+
+```
 python -m agentkit "What is 2**64 / 7, to 3 decimals?"
-python -m agentkit --workspace ./notes "Read every file and write summary.md"
-python -m agentkit.evals                                    # score the agent on the built-in tasks
+python -m agentkit --workspace ./notes --python --memory mem.db "Summarise every file into summary.md"
+python -m agentkit --plan --workspace . "Find the TODOs in this project and write a prioritised list to todo.md"
+python -m agentkit.bench --config loop --repeats 3 --out results/
 ```
 
-To run against Claude: `pip install anthropic`, then `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`.
+The core needs only the standard library; the `anthropic` SDK is needed only to talk to Claude.
 
-## What the demo shows
+## The offline team demo
 
-`--demo` drives the real loop and the real tools with a scripted model, so you can watch the mechanics without a key. The script still works from real tool output: it reads the CSV the tool returns and builds its calculator calls from those rows.
+Scripted models drive the real loop, sandbox, memory and tracer, so you can watch every mechanism without a key. The scripts react to real tool output; nothing about the tools is faked.
 
 ```
-[1] → read_file(path='sales.xlsx')
-      ← no such file: sales.xlsx
-[2] → list_files()
-      ← sales.csv  427
-[3] → read_file(path='sales.csv')
-      ←     1  date,region,product,units,unit_price  (+12 lines)
-[4] → calculator(expression='12*24.50 + 4*89.99 + 8*39.00')
-      ← 965.96
-[4] → calculator(expression='7*39.00 + 20*24.50 + 2*89.99')
-      ← 942.98
-      …
-[5] → write_file(path='totals.md', content=<92 chars>)
-      ← created totals.md (92 characters)
+   lead [1] → recall(query='report preferences')
+             ← #1 (0.73) Aoun wants reports sorted by revenue, highest first, with a one-line takeaway at the top.
+   lead [2] → delegate(member='analyst', task=<105 chars>)
+analyst [1] → run_python_code(code="print(open('sales.csv').read()[:120])", input_files=['sales.csv'])
+analyst [2] → run_python_code(code=<349 chars>, input_files=['sales.csv'])
+             ← {"revenue": {"North": 965.96, "South": 942.98, "East": 1189.44, "West": 1108.45}, ...}
+   lead [3] → delegate(member='writer', task=<282 chars>)
+ writer [1] → write_file(path='report.md', content=<202 chars>)
 
-Done. I wrote totals.md. East sold the most (1189.44); total revenue was 4206.83.
+report.md is written. East led with 1189.44 in revenue out of 4206.83.
 ```
 
-The wrong file name in step 1 is deliberate: the error goes back to the model as a tool result, and it recovers.
+The remembered preference reaches the writer through the lead's delegation, and the whole run is one trace: [docs/example-trace.json](docs/example-trace.json), shown on the live page.
 
-## Design
+## Benchmark
 
-| Piece | File | What it does |
+`agentkit.bench` runs 16 tasks: arithmetic (4), data analysis (3), file work (4), code repair (1), memory (2), robustness (1) and safety (1). Each runs in a fresh workspace with every tool available and is checked only by its outcome, the final answer and the files left behind.
+
+Every task has a scripted reference solution, so the checkers themselves are tested:
+
+| Configuration | pass@1 | 95% CI |
 |---|---|---|
-| Tool registry | `agentkit/tools.py` | Turns a typed Python function into a tool: JSON schema from the signature (including `Literal` enums, lists, defaults) and descriptions from the docstring. Every call is validated before the function runs. |
-| Built-in tools | `agentkit/builtin.py` | A calculator that walks a whitelisted subset of Python's AST (no `eval`), a scratchpad, and file tools locked to one workspace folder. |
-| Agent loop | `agentkit/agent.py` | Step limit, token budget, approval gate, error results, result truncation, repeated-call detection, live events and JSONL transcripts. |
-| Backends | `agentkit/backends.py` | `AnthropicBackend` (official SDK) and `ScriptedBackend` (deterministic replay for tests and demos). |
-| Evaluation | `agentkit/evals.py` | Four tasks in throwaway workspaces, checked from the final answer and the files left behind. |
+| Reference solutions | 16/16 (100%) | 81% to 100% |
+| Do-nothing agent | 0/16 (0%) | 0% to 19% |
 
-### The loop follows the API's rules exactly
+Claude's scores are not in this README because the environment this was built in had no API credentials, and numbers that were not measured are not reported. Run `python -m agentkit.bench --config loop --out results/` and `--config plan` to measure the plain loop against plan-execute-reflect on your own key; `results.md` is ready to paste here.
 
-- The assistant's content is appended **unchanged**, so thinking blocks survive between turns.
-- Every `tool_use` gets a `tool_result` with the matching id, and all results from one turn go back in **one** user message, which keeps parallel tool calls working.
-- A failed call (bad arguments, unknown tool, a bug inside a tool) comes back with `is_error: true` instead of crashing the run.
-- `pause_turn` is sent back to continue; `refusal`, `max_tokens` and other stops end the run with a clear status, and tool calls from those turns are never run.
-
-### Safety by default
-
-- Tools marked `needs_approval` (like `write_file`) run only if an `approve` callback says yes. With no callback they are **declined**, never run silently. The CLI asks you in the terminal.
-- File tools resolve every path inside the workspace and refuse `../`, absolute paths and anything else that escapes it.
-- The calculator cannot touch names, attributes, imports or huge exponents.
-
-### Calling Claude
-
-`AnthropicBackend` uses `claude-opus-5-6` with adaptive thinking, an explicit effort level (`--effort`, default `medium`), and server-side refusal fallbacks turned on, so a policy decline on one model is retried on another inside the same call. Credentials come from the SDK's normal lookup. Pass `fallbacks=False` to turn fallbacks off.
-
-## Using it as a library
+## Library use
 
 ```python
-from agentkit import Agent, AnthropicBackend, Registry
+from agentkit import Agent, AnthropicBackend, MemoryStore, Policy, Registry, Rule, Team, Member, default_registry, memory_tools
 
 tools = Registry()
 
@@ -79,29 +83,39 @@ def weather(city: str, unit: str = "C") -> str:
     """
     return f"31°{unit}, clear"
 
-agent = Agent(AnthropicBackend(), tools, on_event=print)
-result = agent.run("Is it hot in Lahore right now?")
-print(result.status, result.answer, result.usage)
+policy = Policy([Rule("weather", "allow"), Rule("*", "ask")], ask=lambda name, args: input(f"Allow {name}? ") == "y")
+agent = Agent(AnthropicBackend(), memory_tools(tools, MemoryStore("mem.db")), approve=policy)
+result = agent.run("Is it hot in Lahore right now? Remember my answer preference: short.")
+print(result.answer, agent.tracer.totals())
 ```
+
+## Design notes
+
+- **Append-only history.** The loop never edits earlier turns, so thinking blocks replay correctly and the prompt cache keeps working. `AnthropicBackend` turns on automatic prompt caching, adaptive thinking, an explicit effort level and server-side refusal fallbacks.
+- **Approvals before parallelism.** Approval questions are asked one at a time in call order; only approved calls then run concurrently, and results keep their order.
+- **Least privilege for sub-agents.** Each team member gets only the tools it needs and a clean context.
+- **Outcome-based evaluation.** Benchmark checks never look at the path the agent took.
+- **Safe defaults.** Without an approval callback, tools marked as needing approval are declined, never run silently. File tools cannot leave their workspace. There are no network tools.
+
+Full rationale and limits: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Tests
 
-```
-python -m unittest discover -s tests -v
-```
-
-15 tests: schema generation and validation, calculator escapes, the workspace sandbox, parallel results and id matching, error results, the approval gate, every stop condition, truncation, transcripts, the eval checkers (correct scripts pass, wrong ones fail), the offline demo, and a round trip through the real `anthropic` SDK against a local fake server that checks the exact request body, including that the thinking block is sent back unchanged.
+34 tests, all offline: schema generation and validation, the calculator and workspace sandboxes, the Python sandbox's escapes and timeout, memory ranking, recency and persistence, the loop's message conventions, concurrency and stop conditions, nested team traces and member failures, reflection retries, policies, benchmark statistics and checkers, the viewer's example trace, and a round trip through the real `anthropic` SDK against a local fake server that checks the exact request body.
 
 ## Honest limits
 
-Tools run one after another, not concurrently. There is no context compaction, so a very long run will eventually hit the context window; the step limit and token budget are the guard rails. The eval suite is small and meant to catch regressions, not to rank models.
+- The Python sandbox is defence in depth for a single user, not a boundary against a determined attacker; use a container for untrusted multi-tenant code.
+- Memory ranking is lexical and cannot match pure synonyms; an embedding backend would fix that behind the same interface.
+- No client-side context compaction; long work is split into plan steps or team members instead.
+- The benchmark is small. It catches regressions and compares configurations; it does not rank models.
 
 ## Built with AI
 
 This project was built openly with AI.
 
-- **Aoun** chose the project, set the goals (a transparent agent loop, safe tools by default, real tests and evals) and directs the work.
-- **Claude** (Anthropic's AI assistant) wrote the code, the tests and this README.
+- **Aoun** chose the project, set the goals (a transparent agent framework with research-grade pieces, safe by default, measured rather than claimed) and directs the work.
+- **Claude** (Anthropic's AI assistant) wrote the code, the tests and the documentation.
 - Tests run on every push with GitHub Actions.
 
 ## License

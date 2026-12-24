@@ -57,6 +57,7 @@ class AnthropicBackend:
             tools=tools,
             thinking={"type": "adaptive"},
             output_config={"effort": self.effort},
+            cache_control={"type": "ephemeral"},   # cache the growing prefix: later turns re-read it cheaply
         )
         if self.fallbacks:
             kwargs.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")

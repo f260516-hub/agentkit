@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agentkit trace viewer</title>
+<style>
+  :root { --bg:#fff; --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --card:#f9fafb; --run:#4f46e5; --model:#0891b2; --tool:#059669; --err:#dc2626; --plan:#d97706; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1117; --fg:#e5e7eb; --muted:#9ca3af; --line:#262a36; --card:#161923; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:13px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:14px 18px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  .stat { color:var(--muted); } .stat b { color:var(--fg); }
+  main { display:grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); height: calc(100vh - 56px); }
+  #tree { overflow:auto; border-right:1px solid var(--line); }
+  .row { display:grid; grid-template-columns: 330px 1fr; align-items:center; border-bottom:1px solid var(--line); cursor:pointer; min-height:26px; }
+  .row:hover, .row.sel { background:var(--card); }
+  .label { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:3px 8px; }
+  .kind { display:inline-block; font-size:10px; font-weight:700; text-transform:uppercase; padding:1px 5px; border-radius:4px; color:#fff; margin-right:6px; }
+  .lane { position:relative; height:26px; margin-right:10px; }
+  .bar { position:absolute; top:7px; height:12px; border-radius:3px; min-width:2px; opacity:.85; }
+  .err .label { color:var(--err); }
+  #detail { overflow:auto; padding:14px 18px; }
+  #detail h2 { font-size:15px; margin:0 0 6px; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px; white-space:pre-wrap; word-break:break-word; font-size:12px; }
+  .muted { color:var(--muted); }
+  .twist { display:inline-block; width:14px; color:var(--muted); }
+  #drop { padding:40px; text-align:center; color:var(--muted); }
+  button, label.btn { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--fg); padding:4px 10px; border-radius:6px; cursor:pointer; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; height:auto; } .row { grid-template-columns: 200px 1fr; } }
+</style></head>
+<body>
+<header>
+  <h1>agentkit trace viewer</h1>
+  <span id="stats" class="stat"></span>
+  <span style="flex:1"></span>
+  <label class="btn">Open trace JSON<input type="file" id="file" accept=".json,application/json" hidden></label>
+</header>
+<main>
+  <div id="tree"><div id="drop">Loading the example trace…</div></div>
+  <div id="detail"><p class="muted">Click a span to see its details. Drop any trace JSON written by <code>Tracer.to_json()</code> onto this page to open it.</p></div>
+</main>
+<script>
+const COLORS = { run: 'var(--run)', model: 'var(--model)', tool: 'var(--tool)', plan: 'var(--plan)', reflect: 'var(--plan)' };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+let trace, collapsed = new Set(), selected = null;
+
+function render() {
+  const spans = trace.spans, byParent = new Map();
+  for (const s of spans) { const k = s.parent ?? 0; if (!byParent.has(k)) byParent.set(k, []); byParent.get(k).push(s); }
+  const end = Math.max(1, ...spans.map((s) => s.end_ms));
+  const t = { model: 0, tool: 0, errors: 0, inTok: 0, outTok: 0 };
+  for (const s of spans) {
+    if (s.kind === 'model') { t.model++; t.inTok += s.attrs.input_tokens || 0; t.outTok += s.attrs.output_tokens || 0; }
+    if (s.kind === 'tool') { t.tool++; if (s.status === 'error') t.errors++; }
+  }
+  document.getElementById('stats').innerHTML = `<b>${spans.length}</b> spans · <b>${t.model}</b> model calls · <b>${t.tool}</b> tool calls (${t.errors} errors) · <b>${t.inTok + t.outTok}</b> tokens · <b>${(end / 1000).toFixed(2)}s</b>` + (trace.meta?.title ? ` · ${esc(trace.meta.title)}` : '');
+  const rows = [];
+  const walk = (parent, depth) => {
+    for (const s of (byParent.get(parent) || []).sort((a, b) => a.start_ms - b.start_ms)) {
+      const kids = byParent.has(s.id);
+      const name = s.kind === 'tool' ? s.name : s.kind === 'run' ? s.name.replace(/^agent:/, '') : s.name;
+      const hint = s.kind === 'model' ? `${s.attrs.stop_reason || ''}${s.attrs.tool_calls?.length ? ' → ' + s.attrs.tool_calls.join(', ') : ''}` : s.kind === 'tool' ? JSON.stringify(s.attrs.input || {}).slice(0, 60) : '';
+      const left = (100 * s.start_ms) / end, width = Math.max(0.3, (100 * (s.end_ms - s.start_ms)) / end);
+      rows.push(`<div class="row ${s.status === 'error' ? 'err' : ''} ${selected === s.id ? 'sel' : ''}" data-id="${s.id}">
+        <div class="label" style="padding-left:${8 + depth * 16}px"><span class="twist" data-t="${s.id}">${kids ? (collapsed.has(s.id) ? '▸' : '▾') : ''}</span><span class="kind" style="background:${s.status === 'error' ? 'var(--err)' : COLORS[s.kind] || 'var(--muted)'}">${esc(s.kind)}</span>${esc(name)} <span class="muted">${esc(hint)}</span></div>
+        <div class="lane"><div class="bar" style="left:${left}%;width:${width}%;background:${s.status === 'error' ? 'var(--err)' : COLORS[s.kind] || 'var(--muted)'}" title="${(s.end_ms - s.start_ms).toFixed(1)} ms"></div></div></div>`);
+      if (kids && !collapsed.has(s.id)) walk(s.id, depth + 1);
+    }
+  };
+  walk(0, 0);
+  document.getElementById('tree').innerHTML = rows.join('');
+}
+
+function show(id) {
+  selected = id;
+  const s = trace.spans.find((x) => x.id === id);
+  const { input, output, text, answer, task, ...rest } = s.attrs;
+  const block = (title, v) => v === undefined || v === '' ? '' : `<h3>${title}</h3><pre>${esc(typeof v === 'string' ? v : JSON.stringify(v, null, 2))}</pre>`;
+  document.getElementById('detail').innerHTML = `<h2>${esc(s.name)} <span class="muted">${esc(s.kind)}</span></h2>
+    <p class="muted">${(s.end_ms - s.start_ms).toFixed(1)} ms, starting at ${s.start_ms.toFixed(1)} ms · status <b style="color:${s.status === 'error' ? 'var(--err)' : 'inherit'}">${esc(s.status)}</b></p>
+    ${block('Task', task)}${block('Input', input)}${block('Output', output)}${block('Model text', text)}${block('Answer', answer)}${block('Attributes', Object.keys(rest).length ? rest : undefined)}`;
+  render();
+}
+
+document.getElementById('tree').addEventListener('click', (e) => {
+  const tw = e.target.closest('[data-t]');
+  if (tw && tw.textContent) { const id = +tw.dataset.t; collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); render(); return; }
+  const row = e.target.closest('.row'); if (row) show(+row.dataset.id);
+});
+function load(text) {
+  try { const d = JSON.parse(text); if (!Array.isArray(d.spans)) throw new Error('no spans in this file'); trace = d; collapsed = new Set(); selected = null; render(); }
+  catch (err) { document.getElementById('tree').innerHTML = `<div id="drop">Could not open that trace: ${esc(err.message)}</div>`; }
+}
+document.getElementById('file').onchange = async (e) => { const f = e.target.files[0]; if (f) load(await f.text()); };
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', async (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) load(await f.text()); });
+const src = new URLSearchParams(location.search).get('trace') || 'docs/example-trace.json';
+if (/^[\w./-]+\.json$/.test(src) && !src.includes('..')) fetch(src).then((r) => r.ok ? r.text() : Promise.reject(new Error(r.status))).then(load).catch(() => { document.getElementById('tree').innerHTML = '<div id="drop">Open a trace JSON file to view it.</div>'; });
+</script>
+</body></html>

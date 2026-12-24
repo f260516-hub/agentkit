@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .agent import Agent
 from .backends import DEFAULT_MODEL, AnthropicBackend, ScriptedBackend
-from .builtin import default_registry
+from .builtin import Workspace, default_registry
 
 DIM, BOLD, CYAN, GREEN, RED, YELLOW, END = ("\033[2m", "\033[1m", "\033[36m", "\033[32m", "\033[31m", "\033[33m", "\033[0m") if sys.stdout.isatty() else ("",) * 7
 
@@ -85,13 +85,30 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="agentkit", description="Run a tool-using Claude agent from the terminal.")
     ap.add_argument("task", nargs="?", help="what the agent should do")
     ap.add_argument("--workspace", help="folder the agent may read and write (file tools are off without it)")
+    ap.add_argument("--memory", help="SQLite file for long-term memory (remember / recall tools)")
+    ap.add_argument("--python", action="store_true", help="add the sandboxed run_python_code tool")
+    ap.add_argument("--plan", action="store_true", help="plan, execute step by step, then self-review")
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--max-steps", type=int, default=20)
     ap.add_argument("--yes", action="store_true", help="approve file writes without asking")
     ap.add_argument("--transcript", help="save every event to this JSONL file")
-    ap.add_argument("--demo", action="store_true", help="offline scripted demo, no API key needed")
+    ap.add_argument("--trace", help="save the span tree to this JSON file (open it in viewer.html)")
+    ap.add_argument("--demo", nargs="?", const="loop", choices=["loop", "team"], help="offline scripted demo, no API key needed")
     args = ap.parse_args(argv)
+
+    if args.demo == "team":
+        from .demos import team_demo
+        print(f"{BOLD}Task:{END} Analyse November's sales and write report.md the way I like it.\n"
+              f"{DIM}(offline demo: scripted models drive a real lead agent, an analyst with a Python sandbox, a writer, and memory){END}\n")
+        result, tracer, tmp = team_demo(on_event=team_printer)
+        print(f"\n{DIM}{(tmp / 'report.md').read_text()}{END}")
+        t = tracer.totals()
+        print(f"{DIM}{result.status} · {t['model_calls']} model calls · {t['tool_calls']} tool calls · {t['input_tokens']} in / {t['output_tokens']} out tokens{END}")
+        if args.trace:
+            tracer.to_json(args.trace, meta={"title": "team demo"})
+            print(f"{DIM}trace saved to {args.trace}; open it in viewer.html{END}")
+        return 0 if result.status == "done" else 1
 
     if args.demo:
         tmp = Path(tempfile.mkdtemp(prefix="agentkit-demo-"))
@@ -101,17 +118,50 @@ def main(argv=None):
         agent = Agent(ScriptedBackend(demo_script()), default_registry(tmp), on_event=printer, approve=lambda n, a: True)
         result = agent.run(task)
         print(f"\n{DIM}{(tmp / 'totals.md').read_text()}{END}")
+        tracer = agent.tracer
     else:
         if not args.task:
             ap.error("give a task, or use --demo")
-        agent = Agent(AnthropicBackend(args.model, args.effort), default_registry(args.workspace),
-                      max_steps=args.max_steps, on_event=printer, approve=(lambda n, a: True) if args.yes else ask)
+        registry = default_registry(args.workspace)
+        if args.python:
+            from .sandbox import python_tool
+            python_tool(registry, Workspace(args.workspace) if args.workspace else None)
+        if args.memory:
+            from .memory import MemoryStore, memory_tools
+            memory_tools(registry, MemoryStore(args.memory))
+        backend = AnthropicBackend(args.model, args.effort)
+        approve = (lambda n, a: True) if args.yes else ask
+        if args.plan:
+            from .planning import PlanExecuteReflect
+            controller = PlanExecuteReflect(backend, registry, approve=approve, on_event=printer)
+            presult = controller.run(args.task)
+            for i, rnd in enumerate(presult.rounds, 1):
+                print(f"{DIM}round {i}: plan {rnd.plan} · review {'passed' if rnd.passed else 'failed: ' + rnd.critique}{END}")
+            print(f"\n{GREEN}{BOLD}{presult.answer}{END}")
+            u, tracer = presult.usage, controller.tracer
+            print(f"{DIM}{presult.status} · {u['input_tokens']} in / {u['output_tokens']} out tokens{END}")
+            if args.trace:
+                tracer.to_json(args.trace, meta={"title": args.task[:80]})
+            return 0 if presult.status == "done" else 1
+        agent = Agent(backend, registry, max_steps=args.max_steps, on_event=printer, approve=approve)
         result = agent.run(args.task)
+        tracer = agent.tracer
     u = result.usage
     print(f"{DIM}{result.status} · {result.steps} steps · {u['input_tokens']} in / {u['output_tokens']} out tokens{END}")
     if args.transcript:
         result.save_transcript(args.transcript)
+    if args.trace:
+        tracer.to_json(args.trace, meta={"title": (args.task or "demo")[:80]})
     return 0 if result.status == "done" else 1
+
+
+def team_printer(event):
+    if event.kind in ("tool_call", "tool_result", "denied"):
+        prefix = f"{DIM}{event.data.get('agent', ''):>8}{END} "
+        print(prefix, end="")
+    if event.kind in ("final",) and event.data.get("agent") != "lead":
+        return
+    printer(event)
 
 
 if __name__ == "__main__":

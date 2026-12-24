@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agentkit: a readable framework for tool-using AI agents</title>
+<style>
+  :root { --bg:#fff; --fg:#111827; --muted:#6b7280; --line:#e5e7eb; --card:#f9fafb; --accent:#4f46e5; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1117; --fg:#e5e7eb; --muted:#9ca3af; --line:#262a36; --card:#161923; --accent:#818cf8; } }
+  body { margin:0; font:15px/1.6 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--fg); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 40px 20px; }
+  h1 { font-size: 38px; margin: 0 0 6px; } h2 { margin-top: 36px; }
+  a { color: var(--accent); }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .muted { color: var(--muted); }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; overflow:auto; font-size:13px; }
+  iframe { width:100%; height:560px; border:1px solid var(--line); border-radius:12px; }
+  .btn { display:inline-block; padding:8px 14px; border-radius:8px; border:1px solid var(--line); text-decoration:none; margin-right:8px; }
+  .btn.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+</style></head>
+<body><div class="wrap">
+  <h1>agentkit</h1>
+  <p style="font-size:18px">A readable, fully tested framework for tool-using AI agents, built directly on the Claude Messages API.</p>
+  <p><a class="btn primary" href="https://github.com/f260516-hub/agentkit">Source code</a><a class="btn" href="viewer.html">Trace viewer</a><a class="btn" href="https://github.com/f260516-hub/agentkit/blob/main/docs/ARCHITECTURE.md">Architecture</a></p>
+
+  <h2>What is inside</h2>
+  <div class="grid">
+    <div class="card"><b>The agent loop</b><br><span class="muted">Parallel tool calls, approval gates, error recovery, budgets, and exact Messages API conventions.</span></div>
+    <div class="card"><b>Plan, execute, reflect</b><br><span class="muted">A planner, step-by-step execution and a separate critic that sends failed answers back for another round.</span></div>
+    <div class="card"><b>Teams of agents</b><br><span class="muted">A lead delegates to specialists with their own tools; parallel delegation; nested traces.</span></div>
+    <div class="card"><b>Long-term memory</b><br><span class="muted">SQLite with hybrid BM25, character-trigram and recency ranking. No embedding service needed.</span></div>
+    <div class="card"><b>Python sandbox</b><br><span class="muted">Separate process, resource limits, timeout and an audit hook that blocks network, subprocesses and outside files.</span></div>
+    <div class="card"><b>Policies and tracing</b><br><span class="muted">Allow, ask or deny rules with an audit log, and a span tree you can replay in the viewer below.</span></div>
+  </div>
+
+  <h2>A real trace</h2>
+  <p class="muted">This is the trace of the offline team demo: a lead agent recalls a preference from memory, an analyst runs Python on a CSV in the sandbox, and a writer produces the report. Click any span.</p>
+  <iframe src="viewer.html" title="Trace viewer"></iframe>
+
+  <h2>Try it</h2>
+<pre>git clone https://github.com/f260516-hub/agentkit && cd agentkit
+python -m agentkit --demo team          # offline, no API key
+python -m agentkit.bench --reference    # the benchmark's own checks
+pip install anthropic
+python -m agentkit --python --workspace . "How many lines of Python are in this project?"</pre>
+  <p class="muted">Built openly with AI: Aoun directs the project and Claude wrote the code, tests and docs. MIT licensed.</p>
+</div></body></html>

@@ -1,0 +1,338 @@
+{
+ "version": 1,
+ "meta": {
+  "title": "team demo"
+ },
+ "spans": [
+  {
+   "id": 1,
+   "parent": null,
+   "name": "agent:lead",
+   "kind": "run",
+   "start_ms": 1.915,
+   "end_ms": 67.041,
+   "status": "ok",
+   "attrs": {
+    "task": "Analyse November's sales in sales.csv and write a short report to report.md the way I like it.",
+    "result": "done",
+    "answer": "report.md is written. East led with 1189.44 in revenue out of 4206.83.",
+    "steps": 4,
+    "input_tokens": 763,
+    "output_tokens": 201
+   }
+  },
+  {
+   "id": 2,
+   "parent": 1,
+   "name": "model",
+   "kind": "model",
+   "start_ms": 1.926,
+   "end_ms": 2.015,
+   "status": "ok",
+   "attrs": {
+    "step": 1,
+    "stop_reason": "tool_use",
+    "text": "",
+    "model": "scripted",
+    "tool_calls": [
+     "recall"
+    ],
+    "input_tokens": 31,
+    "output_tokens": 25
+   }
+  },
+  {
+   "id": 3,
+   "parent": 1,
+   "name": "recall",
+   "kind": "tool",
+   "start_ms": 2.101,
+   "end_ms": 2.623,
+   "status": "ok",
+   "attrs": {
+    "input": {
+     "query": "report preferences"
+    },
+    "step": 1,
+    "output": "#1 (0.73) Aoun wants reports sorted by revenue, highest first, with a one-line takeaway at the top."
+   }
+  },
+  {
+   "id": 4,
+   "parent": 1,
+   "name": "model",
+   "kind": "model",
+   "start_ms": 2.695,
+   "end_ms": 2.787,
+   "status": "ok",
+   "attrs": {
+    "step": 2,
+    "stop_reason": "tool_use",
+    "text": "",
+    "model": "scripted",
+    "tool_calls": [
+     "delegate"
+    ],
+    "input_tokens": 114,
+    "output_tokens": 50
+   }
+  },
+  {
+   "id": 5,
+   "parent": 1,
+   "name": "delegate",
+   "kind": "tool",
+   "start_ms": 2.849,
+   "end_ms": 66.101,
+   "status": "ok",
+   "attrs": {
+    "input": {
+     "member": "analyst",
+     "task": "In sales.csv, compute revenue (units x unit_price) per region and units per product. Return JSON."
+    },
+    "step": 2,
+    "output": "{\"revenue\": {\"North\": 965.96, \"South\": 942.98, \"East\": 1189.44, \"West\": 1108.45}, \"units\": {\"Kettle\": 44, \"Toaster\": 41, \"Blender\": 17}}"
+   }
+  },
+  {
+   "id": 6,
+   "parent": 5,
+   "name": "agent:analyst",
+   "kind": "run",
+   "start_ms": 2.886,
+   "end_ms": 66.082,
+   "status": "ok",
+   "attrs": {
+    "task": "In sales.csv, compute revenue (units x unit_price) per region and units per product. Return JSON.",
+    "result": "done",
+    "answer": "{\"revenue\": {\"North\": 965.96, \"South\": 942.98, \"East\": 1189.44, \"West\": 1108.45}, \"units\": {\"Kettle\": 44, \"Toaster\": 41, \"Blender\": 17}}",
+    "steps": 3,
+    "input_tokens": 504,
+    "output_tokens": 204
+   }
+  },
+  {
+   "id": 7,
+   "parent": 6,
+   "name": "model",
+   "kind": "model",
+   "start_ms": 2.889,
+   "end_ms": 2.936,
+   "status": "ok",
+   "attrs": {
+    "step": 1,
+    "stop_reason": "tool_use",
+    "text": "",
+    "model": "scripted",
+    "tool_calls": [
+     "run_python_code"
+    ],
+    "input_tokens": 32,
+    "output_tokens": 39
+   }
+  },
+  {
+   "id": 8,
+   "parent": 6,
+   "name": "run_python_code",
+   "kind": "tool",
+   "start_ms": 2.975,
+   "end_ms": 25.023,
+   "status": "ok",
+   "attrs": {
+    "input": {
+     "code": "print(open('sales.csv').read()[:120])",
+     "input_files": [
+      "sales.csv"
+     ]
+    },
+    "step": 1,
+    "output": "date,region,product,units,unit_price\n2026-11-02,North,Kettle,12,24.50\n2026-11-02,South,Toaster,7,39.00\n2026-11-05,East,K\n\n[exit code 0]"
+   }
+  },
+  {
+   "id": 9,
+   "parent": 6,
+   "name": "model",
+   "kind": "model",
+   "start_ms": 25.169,
+   "end_ms": 25.339,
+   "status": "ok",
+   "attrs": {
+    "step": 2,
+    "stop_reason": "tool_use",
+    "text": "",
+    "model": "scripted",
+    "tool_calls": [
+     "run_python_code"
+    ],
+    "input_tokens": 139,
+    "output_tokens": 119
+   }
+  },
+  {
+   "id": 10,
+   "parent": 6,
+   "name": "run_python_code",
+   "kind": "tool",
+   "start_ms": 25.41,
+   "end_ms": 65.748,
+   "status": "ok",
+   "attrs": {
+    "input": {
+     "code": "import csv, json\nfrom collections import defaultdict\nrev, units = defaultdict(float), defaultdict(int)\nfor r in csv.DictReader(open('sales.csv')):\n    rev[r['region']] += int(r['units']) * float(r['unit_price'])\n    units[r['product']] += int(r['units'])\nprint(json.dumps({'revenue': {k: round(v, 2) for k, v in rev.items()}, 'units': dict(units)}))",
+     "input_files": [
+      "sales.csv"
+     ]
+    },
+    "step": 2,
+    "output": "{\"revenue\": {\"North\": 965.96, \"South\": 942.98, \"East\": 1189.44, \"West\": 1108.45}, \"units\": {\"Kettle\": 44, \"Toaster\": 41, \"Blender\": 17}}\n\n[exit code 0]"
+   }
+  },
+  {
+   "id": 11,
+   "parent": 6,
+   "name": "model",
+   "kind": "model",
+   "start_ms": 65.918,
+   "end_ms": 66.06,
+   "status": "ok",
+   "attrs": {
+    "step": 3,
+    "stop_reason": "end_turn",
+    "text": "{\"revenue\": {\"North\": 965.96, \"South\": 942.98, \"East\": 1189.44, \"West\": 1108.45}, \"units\": {\"Kettle\": 44, \"Toaster\": 41, \"Blender\": 17}}",
+    "model": "scripted",
+    "tool_calls": [],
+    "input_tokens": 333,
+    "output_tokens": 46
+   }
+  },
+  {
+   "id": 12,
+   "parent": 1,
+   "name": "model",
+   "kind": "model",
+   "start_ms": 66.142,
+   "end_ms": 66.241,
+   "status": "ok",
+   "attrs": {
+    "step": 3,
+    "stop_reason": "tool_use",
+    "text": "",
+    "model": "scripted",
+    "tool_calls": [
+     "delegate"
+    ],
+    "input_tokens": 235,
+    "output_tokens": 101
+   }
+  },
+  {
+   "id": 13,
+   "parent": 1,
+   "name": "delegate",
+   "kind": "tool",
+   "start_ms": 66.295,
+   "end_ms": 66.887,
+   "status": "ok",
+   "attrs": {
+    "input": {
+     "member": "writer",
+     "task": "Write report.md for this sales data. House style: Aoun wants reports sorted by revenue, highest first, with a one-line takeaway at the top.\nData: {\"revenue\": {\"North\": 965.96, \"South\": 942.98, \"East\": 1189.44, \"West\": 1108.45}, \"units\": {\"Kettle\": 44, \"Toaster\": 41, \"Blender\": 17}}"
+    },
+    "step": 3,
+    "output": "Wrote report.md, sorted by revenue with a takeaway line."
+   }
+  },
+  {
+   "id": 14,
+   "parent": 13,
+   "name": "agent:writer",
+   "kind": "run",
+   "start_ms": 66.346,
+   "end_ms": 66.878,
+   "status": "ok",
+   "attrs": {
+    "task": "Write report.md for this sales data. House style: Aoun wants reports sorted by revenue, highest first, with a one-line takeaway at the top.\nData: {\"revenue\": {\"North\": 965.96, \"South\": 942.98, \"East\": 1189.44, \"West\": 1108.45}, \"units\": {\"Kettle\": 44, \"Toaster\": 41, \"Blender\": 17}}",
+    "result": "done",
+    "answer": "Wrote report.md, sorted by revenue with a takeaway line.",
+    "steps": 2,
+    "input_tokens": 287,
+    "output_tokens": 101
+   }
+  },
+  {
+   "id": 15,
+   "parent": 14,
+   "name": "model",
+   "kind": "model",
+   "start_ms": 66.349,
+   "end_ms": 66.476,
+   "status": "ok",
+   "attrs": {
+    "step": 1,
+    "stop_reason": "tool_use",
+    "text": "",
+    "model": "scripted",
+    "tool_calls": [
+     "write_file"
+    ],
+    "input_tokens": 83,
+    "output_tokens": 80
+   }
+  },
+  {
+   "id": 16,
+   "parent": 14,
+   "name": "write_file",
+   "kind": "tool",
+   "start_ms": 66.513,
+   "end_ms": 66.756,
+   "status": "ok",
+   "attrs": {
+    "input": {
+     "path": "report.md",
+     "content": "# November sales\n\n**Takeaway:** East brought in the most revenue; Kettle sold the most units.\n\n| Region | Revenue |\n|---|---|\n| East | 1189.44 |\n| West | 1108.45 |\n| North | 965.96 |\n| South | 942.98 |\n"
+    },
+    "step": 1,
+    "output": "created report.md (202 characters)"
+   }
+  },
+  {
+   "id": 17,
+   "parent": 14,
+   "name": "model",
+   "kind": "model",
+   "start_ms": 66.807,
+   "end_ms": 66.864,
+   "status": "ok",
+   "attrs": {
+    "step": 2,
+    "stop_reason": "end_turn",
+    "text": "Wrote report.md, sorted by revenue with a takeaway line.",
+    "model": "scripted",
+    "tool_calls": [],
+    "input_tokens": 204,
+    "output_tokens": 21
+   }
+  },
+  {
+   "id": 18,
+   "parent": 1,
+   "name": "model",
+   "kind": "model",
+   "start_ms": 66.918,
+   "end_ms": 67.01,
+   "status": "ok",
+   "attrs": {
+    "step": 4,
+    "stop_reason": "end_turn",
+    "text": "report.md is written. East led with 1189.44 in revenue out of 4206.83.",
+    "model": "scripted",
+    "tool_calls": [],
+    "input_tokens": 383,
+    "output_tokens": 25
+   }
+  }
+ ]
+}
